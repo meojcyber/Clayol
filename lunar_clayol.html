@@ -16,15 +16,19 @@ input{font:16px system-ui;padding:10px 14px;border-radius:20px;border:0;width:19
 #chat{top:calc(64px + env(safe-area-inset-top,0px));left:10px;right:10px;max-width:360px;background:#000b;border-radius:14px;padding:8px;color:#fff;font:14px system-ui;z-index:2}
 #log{height:22vh;overflow-y:auto;overflow-wrap:anywhere;margin-bottom:6px}#row{display:flex;gap:6px}#row input{flex:1;min-width:0;width:auto}
 #toast{top:calc(38px + env(safe-area-inset-top,0px));left:14px;max-width:55%;color:#fff;font:13px system-ui;text-shadow:0 1px 3px #000;pointer-events:none;overflow-wrap:anywhere}
+#load{position:fixed;left:0;right:0;top:12%;text-align:center;color:#fff;font:600 16px system-ui;z-index:5;pointer-events:none;padding:0 12px}
+.pc #joy,.pc #run,.pc #jump,body:not(.pc) #keys{display:none}
+#keys{right:12px;bottom:12px;color:#fff;font:600 13px system-ui;background:#0008;padding:6px 10px;border-radius:8px;pointer-events:none}
+#tip{left:50%;bottom:52px;transform:translateX(-50%);width:max-content;max-width:90%;text-align:center;color:#fff;font:600 14px system-ui;background:#000b;padding:10px 14px;border-radius:12px;pointer-events:none}#tip:empty{display:none}
 </style></head><body>
+<div id="load">Loading world…</div>
 <div id="menu"><h1>Clayol</h1><button id="solo">▶ Play Solo</button><button id="multi">🌐 Multiplayer</button><button id="nameBtn">✏️ Enter name</button><input id="nameIn" class="hide" maxlength="14" placeholder="Your name, then press OK"><button id="nameOk" class="hide">OK</button><button id="lm">Light mode: OFF</button></div>
 <div id="hud" class="hide"><div id="status"></div><button id="gear">⚙️</button><div id="panel" class="hide"><button id="mode">Graphics: Normal</button><button id="home">Main menu</button></div>
 <button id="chatBtn" class="hide">💬</button><div id="toast"></div><div id="chat" class="hide"><div id="log"></div><div id="row"><input id="msg" maxlength="120" placeholder="Say something"><button id="send">Send</button></div></div>
+<div id="tip"></div><div id="keys">K chat · E settings</div>
 <div id="joy"><div id="knob"></div></div><button id="run">Run</button><button id="jump">Jump</button></div>
+<script>onerror=(m,f,l)=>{const d=document.getElementById("load");d.style.display="block";d.textContent="Error: "+m+" (line "+l+")"}</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
 const T3=THREE,R=new T3.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,1.75));R.shadowMap.enabled=true;R.shadowMap.type=T3.PCFSoftShadowMap;document.body.appendChild(R.domElement);
 const scene=new T3.Scene(),cam=new T3.PerspectiveCamera(62,1,.1,2000);scene.fog=new T3.FogExp2(0,.008);
@@ -156,8 +160,8 @@ const solids=[[8,-14,2.8],[11,-32,2],[13.5,-32,2],[10.5,-38,2],[13,-38,2],[-3,-8
 // input
 let started=false,yaw=.25,pitch=0,vy=0,run=false,stick=[0,0],stickId=null,look=null;const keys={};
 const el=R.domElement;
-el.onpointerdown=e=>{if(!look){look=[e.pointerId,e.clientX,e.clientY];el.setPointerCapture(e.pointerId)}};
-el.onpointermove=e=>{if(!look||e.pointerId!==look[0])return;yaw-=(e.clientX-look[1])*.006;pitch=Math.max(-.3,Math.min(1,pitch+(e.clientY-look[2])*.004));look=[look[0],e.clientX,e.clientY]};
+el.onpointerdown=e=>{if(e.pointerType==="mouse"&&started)lock();if(!look){look=[e.pointerId,e.clientX,e.clientY];el.setPointerCapture(e.pointerId)}};
+el.onpointermove=e=>{if(document.pointerLockElement===el||!look||e.pointerId!==look[0])return;yaw-=(e.clientX-look[1])*.006;pitch=Math.max(-.3,Math.min(1,pitch+(e.clientY-look[2])*.004));look=[look[0],e.clientX,e.clientY]};
 el.onpointerup=el.onpointercancel=e=>{if(look&&e.pointerId===look[0])look=null};
 const joy=$("joy"),knob=$("knob");
 function moveStick(e){const r=joy.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/45,y=(e.clientY-r.top-r.height/2)/45;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}stick=[x,y];knob.style.transform=`translate(${x*40}px,${y*40}px)`}
@@ -167,18 +171,42 @@ joy.onpointerup=joy.onpointercancel=()=>{stickId=null;stick=[0,0];knob.style.tra
 const jump=()=>{if(me.g.position.y<=0)vy=9.5};
 $("jump").onpointerdown=jump;
 $("run").onpointerdown=()=>{run=!run;$("run").classList.toggle("on",run)};
-onkeydown=e=>{if(e.target.tagName==="INPUT"){if(e.key==="Enter")(e.target.id==="msg"?$("send"):$("nameOk")).onclick();return}keys[e.code]=1;if(e.code==="Space")jump()};onkeyup=e=>keys[e.code]=0;
+const lock=()=>{try{const r=el.requestPointerLock&&el.requestPointerLock();if(r&&r.catch)r.catch(()=>{})}catch(e){}};
+const unlock=()=>{if(document.pointerLockElement)document.exitPointerLock()};
+document.addEventListener("mousemove",e=>{if(document.pointerLockElement!==el)return;yaw-=e.movementX*.0028;pitch=Math.max(-.3,Math.min(1,pitch+e.movementY*.0022))});
+// device detection: starts from the main pointer, then follows what is actually used
+let pc=matchMedia("(pointer:fine)").matches,tipT=0,lastW=0,sprint=false;
+const tip=t=>{$("tip").textContent=t;clearTimeout(tipT);tipT=setTimeout(()=>$("tip").textContent="",9000)};
+const help=()=>tip(pc?"Click to look around · WASD move · Space jump · Shift or double-tap W to run · K chat · E settings · Esc frees mouse":"Joystick to move · drag the screen to look · 💬 chat · ⚙️ settings");
+function mode(v){if(pc===v)return;pc=v;document.body.classList.toggle("pc",v);if(started)help()}
+document.body.classList.toggle("pc",pc);
+addEventListener("pointerdown",e=>{if(e.pointerType==="touch")mode(false)},true);
+const stop=()=>{for(const k in keys)keys[k]=0;sprint=false};
+function openChat(){if($("chatBtn").classList.contains("hide")){tip("Chat works in Multiplayer");return}unlock();stop();$("chat").classList.remove("hide");$("toast").textContent="";showLog();$("msg").focus()}
+function closeChat(){$("chat").classList.add("hide");$("msg").blur()}
+onkeydown=e=>{const typing=e.target.tagName==="INPUT";
+if(e.code==="Escape"){closeChat();$("panel").classList.add("hide");return}
+if(typing){if(e.key==="Enter"){if(e.target.id==="msg"){$("send").onclick();if(pc){closeChat();lock()}}else $("nameOk").onclick()}return}
+if(!started)return;mode(true);
+if(e.code==="KeyK"||e.code==="KeyT"){e.preventDefault();openChat();return}
+if(e.code==="KeyE"){if($("panel").classList.toggle("hide"))lock();else unlock();return}
+if(e.code==="Space"){e.preventDefault();jump()}
+if(e.code==="KeyW"&&!e.repeat){const t=performance.now();if(t-lastW<300)sprint=true;lastW=t}
+keys[e.code]=1};
+onkeyup=e=>{keys[e.code]=0;if(e.code==="KeyW")sprint=false};
 onblur=()=>{for(const k in keys)keys[k]=0};
-$("lm").onclick=$("mode").onclick=()=>quality(!light);
+$("lm").onclick=$("mode").onclick=()=>{quality(!light);save("clayolLight",light)};
 $("gear").onclick=()=>$("panel").classList.toggle("hide");
-function play(online){started=true;$("menu").classList.add("hide");$("hud").classList.remove("hide");if(online)connect();else $("status").textContent="Solo"}
+function play(online){started=true;help();$("menu").classList.add("hide");$("hud").classList.remove("hide");if(online)connect();else $("status").textContent="Solo"}
 $("solo").onclick=()=>play(false);$("multi").onclick=()=>play(true);
 $("home").onclick=()=>location.reload();
 // multiplayer
 const others={};let myRef=null,sent="",sentAt=0;
 const state=()=>{const p=me.g.position;return{x:+p.x.toFixed(2),y:+p.y.toFixed(2),z:+p.z.toFixed(2),h:+me.g.rotation.y.toFixed(2),s:Math.round(me.speed||0),c:myColor,n:myName}};
-function connect(){if(!window.firebase){$("status").textContent="Offline";return}
-$("status").textContent="Connecting…";firebase.initializeApp(firebaseConfig);
+function connect(){$("status").textContent="Connecting…";
+const lib=n=>new Promise((ok,no)=>{const e=document.createElement("script");e.src="https://www.gstatic.com/firebasejs/10.12.2/firebase-"+n+"-compat.js";e.onload=ok;e.onerror=no;document.head.appendChild(e)});
+lib("app").then(()=>Promise.all([lib("auth"),lib("database")])).then(join).catch(()=>$("status").textContent="Offline: could not load Firebase")}
+function join(){firebase.initializeApp(firebaseConfig);
 firebase.auth().signInAnonymously().then(({user})=>{const db=firebase.database(),all=db.ref("players");myRef=all.child(user.uid);
 db.ref(".info/connected").on("value",s=>{if(s.val()){myRef.onDisconnect().remove();myRef.set(state());sent=""}count(s.val())});
 startChat(db,user.uid);
@@ -205,11 +233,11 @@ $("nameOk").onclick=()=>{const v=$("nameIn").value.trim().slice(0,14);if(v){myNa
 if(load("clayolName",""))$("nameBtn").textContent="✏️ "+myName;
 function count(ok){$("status").textContent=ok?"Online: "+(Object.keys(others).length+1):"Reconnecting…"}
 const turn=(a,b,k)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k;
-const clock=new T3.Clock();quality(false);
+const clock=new T3.Clock();quality(load("clayolLight",!pc));let ready=false;
 R.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.05),p=me.g.position;U.time.value+=dt;
 let ix=stick[0]+(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0),iy=stick[1]+(keys.KeyS||keys.ArrowDown||0)-(keys.KeyW||keys.ArrowUp||0);
 const l=Math.hypot(ix,iy);if(l>1){ix/=l;iy/=l}
-const top=(run||keys.ShiftLeft||keys.ShiftRight)?12:6,vx=(Math.cos(yaw)*ix+Math.sin(yaw)*iy)*top,vz=(-Math.sin(yaw)*ix+Math.cos(yaw)*iy)*top;
+const top=(run||sprint||keys.ShiftLeft||keys.ShiftRight)?12:6,vx=(Math.cos(yaw)*ix+Math.sin(yaw)*iy)*top,vz=(-Math.sin(yaw)*ix+Math.cos(yaw)*iy)*top;
 me.speed=started?Math.hypot(vx,vz):0;
 if(me.speed>.2){p.x=Math.max(-6.6,Math.min(38,p.x+vx*dt));p.z=Math.max(-72,Math.min(23,p.z+vz*dt));me.g.rotation.y=turn(me.g.rotation.y,Math.atan2(vx,vz),Math.min(1,dt*16))}
 for(const[x,z,r]of solids){const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz),m=r+.45;if(d<m&&d>0){p.x=x+dx/d*m;p.z=z+dz/d*m}}
@@ -220,5 +248,5 @@ for(const o of Object.values(others)){const t=o.t;o.g.position.lerp(V(t.x,t.y,t.
 const t=performance.now();if(myRef&&t-sentAt>100){const s=state(),j=JSON.stringify(s);if(j!==sent){myRef.set(s);sent=j;sentAt=t}}
 const d=Math.max(7,4.5/cam.aspect),flat=Math.cos(pitch)*d;
 cam.position.set(p.x+Math.sin(yaw)*flat,Math.max(.6,p.y+2.6+Math.sin(pitch)*d),p.z+Math.cos(yaw)*flat);cam.lookAt(p.x,p.y+1.5,p.z);
-dome.position.copy(cam.position);R.render(scene,cam)});
+dome.position.copy(cam.position);R.render(scene,cam);if(!ready){ready=true;$("load").style.display="none"}});
 </script></body></html>
